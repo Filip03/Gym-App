@@ -13,6 +13,8 @@
  * sada (`TrainingService.restartSessionClock`) — jučerašnje listanje rasporeda
  * tako ne truje ni tajmer ni „trenira sada".
  */
+// ISTE vrijednosti žive i u Lambdi (backend/src/functions/leaderboard/handler.ts)
+// za „trenira sada" — mijenjati na oba mjesta.
 export const WARMUP_GRACE_MIN = 30;
 
 /**

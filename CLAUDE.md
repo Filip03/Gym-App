@@ -26,14 +26,18 @@ Aplikacija **nije javna** i ne planira se javno objavljivanje.
 | Jezik | TypeScript 5.1 |
 | Stilovi | SCSS po komponenti, bez UI biblioteke |
 | Forme | Template-driven (`[(ngModel)]`, `#form="ngForm"`) — **ne** Reactive Forms |
-| Podaci | `@supabase/supabase-js` v2, pozivan **direktno iz browsera** |
-| Auth | Supabase Auth (email + password, login preko username-a via RPC) |
+| Backend | **AWS Lambda** (8 funkcija, Node.js 22) iza API Gateway HTTP API-ja — `backend/`, AWS SAM (ADR-0005) |
+| Podaci | Supabase Postgres; upiti iz Lambde sa korisnikovim JWT-om (RLS važi) |
+| Auth | Supabase Auth u browseru (email + password); username → email preko javne Lambde |
 | Fajlovi | Supabase Storage (3 bucketa) |
 | PWA | `@angular/service-worker` + `ngsw-config.json` + `manifest.webmanifest` |
 | Hosting | Vercel (statički build), Supabase (baza + auth + storage) |
 
-**Nema backend servera.** Nema Node/Express/API sloja. Sve što aplikacija radi,
-radi iz browsera prema Supabaseu. Ne treba Railway ni bilo koja treća platforma.
+**Backend je serverless (AWS Lambda).** Angular servisi NE zovu bazu direktno —
+idu kroz `ApiService` na `environment.lambdaApiUrl`. U browseru je od Supabase-a
+ostala samo prijava/sesija i otpremanje fajla u Storage. Novi upit nad bazom =
+nova ruta u `backend/src/functions/<domen>/handler.ts` + poziv iz servisa.
+Detalji: `backend/README.md`, ADR-0005.
 
 ---
 
@@ -55,8 +59,9 @@ src/
       profile/                  # profil + SVG grafikon progresa
       blog/                     # galerija slika/videa iz storage bucketa
       footer/                   # donja navigacija (ikone)
-    services/                   # jedan servis po domenu, svi pozivaju SupabaseService
-      supabase_service.ts       # jedini kreator SupabaseClient-a
+    services/                   # jedan servis po domenu, svi pozivaju ApiService
+      api.service.ts            # HTTP klijent ka Lambda API-ju (JWT u headeru)
+      supabase_service.ts       # jedini kreator SupabaseClient-a (auth + storage)
       auth.service.ts
       dashboard.service.ts      # planovi, dani, vježbe u planu, follow/activate
       training.service.ts       # trening sesija + exercice_logs
@@ -72,6 +77,10 @@ src/
     env.prod.ts                 # MRTAV — nema fileReplacements u angular.json
   assets/                       # slike, ikone, audio memovi
 docs/                           # dokumentacija projekta (vidi docs/README.md)
+backend/                        # AWS Lambda backend (SAM) — vidi backend/README.md
+  template.yaml                 # HTTP API + 8 funkcija
+  src/functions/<domen>/        # training, plans, leaderboard, profile, exercices, blog, news, auth
+  src/shared/                   # router, JWT provjera, zajednički upiti
 ```
 
 ---
@@ -106,8 +115,9 @@ Detaljno u `docs/01-DATABASE.md`.
 
 Poštuj postojeći stil — cilj je da kolega prepozna svoj kod.
 
-- **Servisi:** `@Injectable({ providedIn: 'root' })`, sve metode `async`, uvijek
-  `const { data, error } = await ...` pa `if (error) throw error;`
+- **Servisi:** `@Injectable({ providedIn: 'root' })`, sve metode `async`, zovu
+  `this.api.get/post/...` (greške dolaze kao `Error` sa porukom i `code`).
+- **Lambda rute:** `check(await db.from(...))` — isti obrazac „baci grešku baze".
 - **Komponente:** hvataju grešku u `try/catch`, upisuju je u `errorMessage` polje
   i prikazuju kao `<p class="error">`. Nema globalnog error handlera.
 - **Nazivi:** engleski za kod (`getPlanForUser`), **srpski/bosanski za UI stringove**
@@ -162,6 +172,7 @@ Kompletan popis sa lokacijama: `docs/02-STANJE-KODA.md`.
 ```bash
 npm install
 supabase start     # lokalni Postgres + Auth + Storage u Dockeru
+npm run api        # Lambda handleri lokalno → http://localhost:3000 (backend/)
 npm start          # → http://localhost:4200
 ```
 
@@ -190,7 +201,7 @@ iako Angular 16 zvanično navodi Node 18. Nije potreban nvm.
 5. **Ne diraj sigurnost dok se ne dođe na red.** Poznate su rupe (RLS, javni
    ključevi, otvorene rute). Svjesna odluka: aplikacija je privatna, sigurnost je
    zasebna faza. Ne „usput popravljati" — evidentirati u `docs/03-SIGURNOST.md`.
-6. **Nema deploya bez izričitog traženja.** Razvoj je lokalan.
+6. **Nema deploya bez izričitog traženja.** Razvoj je lokalan (i `sam deploy`).
 7. **UI stringovi na srpskom/bosanskom.** Bez izuzetka.
 
 ---

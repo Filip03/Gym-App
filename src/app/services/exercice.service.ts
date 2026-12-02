@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { SupabaseService } from './supabase_service';
+import { ApiService } from './api.service';
 import { CacheService, TTL_24H } from './cache.service';
 import { Exercice, MuscleGroup } from '../models/models';
 
@@ -24,7 +25,11 @@ export interface MuscleGroupWithExercices {
 })
 export class ExerciceService {
 
-  constructor(private supabase: SupabaseService, private cache: CacheService) {}
+  constructor(
+    private api: ApiService,
+    private supabase: SupabaseService,   // samo Storage (URL i otpremanje slike)
+    private cache: CacheService
+  ) {}
 
   /**
    * Katalog iz keša, SINHRONO — za prvi kadar bez odlaska na server.
@@ -36,57 +41,13 @@ export class ExerciceService {
   }
 
   async getMuscleGroups(): Promise<MuscleGroup[]> {
-    const { data, error } = await this.supabase.client
-      .from('muscle_group')
-      .select('*')
-      .order('name', { ascending: true });
-
-    if (error) throw error;
-    return data as MuscleGroup[];
+    return this.api.get<MuscleGroup[]>('/exercices/muscle-groups');
   }
 
-  // Sve vježbe, grupisane po mišićnim grupama (vježba se može pojaviti u više grupa)
+  // Sve vježbe, grupisane po mišićnim grupama (vježba se može pojaviti u više
+  // grupa). Grupisanje radi Lambda — vidi backend/src/functions/exercices.
   async getExercicesGroupedByMuscleGroup(): Promise<MuscleGroupWithExercices[]> {
-    const muscleGroups = await this.getMuscleGroups();
-
-    const { data: exercices, error } = await this.supabase.client
-      .from('exercices')
-      .select(`
-        *,
-        exercice_muscle (
-          muscle_group_id
-        )
-      `)
-      .order('name', { ascending: true });
-
-    if (error) throw error;
-
-    const groups: MuscleGroupWithExercices[] = muscleGroups.map(mg => ({
-      id: mg.id,
-      name: mg.name ?? '',
-      exercices: []
-    }));
-
-    const groupById = new Map(groups.map(g => [g.id, g]));
-    const uncategorized: Exercice[] = [];
-
-    for (const ex of exercices ?? []) {
-      const muscleGroupIds: string[] = (ex.exercice_muscle ?? []).map((em: any) => em.muscle_group_id);
-
-      if (muscleGroupIds.length === 0) {
-        uncategorized.push(ex);
-        continue;
-      }
-
-      for (const mgId of muscleGroupIds) {
-        const group = groupById.get(mgId);
-        if (group) group.exercices.push(ex);
-      }
-    }
-
-    if (uncategorized.length > 0) {
-      groups.push({ id: 'uncategorized', name: 'Nekategorisano', exercices: uncategorized });
-    }
+    const groups = await this.api.get<MuscleGroupWithExercices[]>('/exercices/grouped');
 
     // Svjež katalog u keš — sljedeći ulazak na bilo koji tab koji ga koristi
     // (Vježbe, Ekipa, Profil, birači u treningu i planovima) crta odmah.
@@ -103,32 +64,13 @@ export class ExerciceService {
     isBodyweight: boolean;
     isUnilateral: boolean;
   }): Promise<Exercice> {
-    const { data: newExercice, error } = await this.supabase.client
-      .from('exercices')
-      .insert({
-        name: entry.name,
-        description: entry.description || null,
-        picture: null,
-        is_bodyweight: entry.isBodyweight,
-        is_unilateral: entry.isUnilateral
-      })
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    if (entry.muscleGroupIds.length > 0) {
-      const rows = entry.muscleGroupIds.map(mgId => ({
-        exercice_id: newExercice.id,
-        muscle_group_id: mgId
-      }));
-
-      const { error: linkError } = await this.supabase.client
-        .from('exercice_muscle')
-        .insert(rows);
-
-      if (linkError) throw linkError;
-    }
+    const newExercice = await this.api.post<Exercice>('/exercices', {
+      name: entry.name,
+      description: entry.description,
+      muscleGroupIds: entry.muscleGroupIds,
+      isBodyweight: entry.isBodyweight,
+      isUnilateral: entry.isUnilateral
+    });
 
     if (entry.pictureFile) {
       newExercice.picture = await this.uploadPicture(newExercice.id, entry.pictureFile);
@@ -138,7 +80,7 @@ export class ExerciceService {
     // prvi kadar. Sljedeće dovlačenje upiše svjež.
     this.cache.clear(CACHE_GROUPS);
 
-    return newExercice as Exercice;
+    return newExercice;
   }
 
   getPublicUrl(path: string): string {
@@ -146,25 +88,22 @@ export class ExerciceService {
     return data.publicUrl;
   }
 
+  /** Isti tok kao profilna slika: token od Lambde → Storage → putanja u bazu. */
   private async uploadPicture(exerciceId: string, file: File): Promise<string> {
     const fileExt = file.name.split('.').pop();
-    const path = `${exerciceId}/picture.${fileExt}`;
+    const { path, token } = await this.api.post<{ path: string; token: string }>(
+      `/exercices/${exerciceId}/picture/upload-url`, { ext: fileExt });
 
     // Čitanje u ArrayBuffer da izbegnemo "No content provided" na iOS Safari-ju
     const fileBuffer = await file.arrayBuffer();
 
     const { error: uploadError } = await this.supabase.client.storage
       .from(BUCKET_NAME)
-      .upload(path, fileBuffer, { upsert: true, contentType: file.type || 'image/jpeg' });
+      .uploadToSignedUrl(path, token, fileBuffer, { contentType: file.type || 'image/jpeg' });
 
     if (uploadError) throw uploadError;
 
-    const { error: updateError } = await this.supabase.client
-      .from('exercices')
-      .update({ picture: path })
-      .eq('id', exerciceId);
-
-    if (updateError) throw updateError;
+    await this.api.put(`/exercices/${exerciceId}/picture`, { path });
 
     return path;
   }

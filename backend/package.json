@@ -1,0 +1,23 @@
+{
+  "name": "gym-app-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Serverless backend za GymApp — AWS Lambda funkcije iza API Gateway HTTP API-ja.",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env.local --import tsx scripts/dev-server.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "sam build",
+    "deploy": "sam build && sam deploy",
+    "deploy:guided": "sam build && sam deploy --guided"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.110.7"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.164",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.20.0",
+    "typescript": "~5.6.0"
+  }
+}

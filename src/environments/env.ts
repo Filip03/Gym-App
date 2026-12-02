@@ -15,6 +15,11 @@ export const environment = {
   supabaseUrl: `http://${host}:54321`,
   supabaseKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0',
 
+  // Backend na AWS Lambda (API Gateway). Lokalno ga diže `npm run dev` u
+  // backend/ folderu — isti handleri kao u oblaku, na portu 3000. Prati
+  // hostname stranice iz istog razloga kao supabaseUrl (telefon na LAN-u).
+  lambdaApiUrl: `http://${host}:3000`,
+
   // Javni bucket na Cloudflare R2 (blog slike/video). Nije tajna — isto kao
   // Supabase Storage public URL, samo drugi provajder. Ključevi za PISANJE su
   // isključivo u supabase/functions/r2-presign, nikad ovdje.

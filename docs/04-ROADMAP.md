@@ -112,6 +112,20 @@ Cilj: ono što je zapravo bila poenta — takmičenje i zabava u grupi.
 
 ---
 
+## Faza S — Serverless backend (fakultetski projekat)
+
+Cilj: backend logika na AWS Lambda, po serverless arhitekturi (ADR-0005).
+
+| | Zadatak | Status |
+|---|---|---|
+| S.1 | `backend/` — SAM template, 8 Lambda funkcija, router, JWT provjera | ☑ GOTOVO |
+| S.2 | Angular servisi preko `ApiService` umjesto direktnih Supabase upita | ☑ GOTOVO |
+| S.3 | Lokalni dev server za Lambda handlere (`npm run api`) | ☑ GOTOVO |
+| S.4 | Provjera uživo sa prijavljenim korisnikom (lokalno: trening, planovi, ekipa, profil, blog) | ☐ ČEKA |
+| S.5 | Prvi `sam deploy` + `lambdaApiUrl` u `env.prod.ts` + CORS na Vercel domen | ☐ ČEKA |
+
+---
+
 ## Faza 5 — Sigurnost
 
 Svjesno odgođeno. Registar rupa se vodi u `03-SIGURNOST.md` i **popunjava se
@@ -124,6 +138,7 @@ usput, ali se ne rješava usput**. Ova faza se planira tek kad se dođe do nje.
 | 5.3 | Kritične operacije u `SECURITY DEFINER` RPC | ☐ ČEKA |
 | 5.4 | Storage: privatni bucketi + potpisani URL-ovi gdje treba | ☐ ČEKA |
 | 5.5 | Serverska validacija (CHECK constraint-i, triggeri) | ☐ ČEKA |
+| 5.6 | Lambda: id aktera (`userId`, `created_by`…) iz JWT-a, ne iz tijela zahtjeva (ADR-0005) | ☐ ČEKA |
 
 ---
 

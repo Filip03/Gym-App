@@ -4608,3 +4608,65 @@ učitavanje profilnih svuda). Portal + float obrazac + FloatLayerService.
   `appPortal` (fixed slojevi u skrolu — globalno pravilo).
 - **Skrol kartica** — kompozer i kroper skroluju SEBE (max-height +
   overscroll contain), zavjesa ne propušta potez stranici iza.
+
+---
+
+## [2026-12-02] Backend preseljen na AWS Lambda (serverless)
+**Tip:** infrastruktura | refaktor
+**Ref:** Roadmap Faza S (S.1–S.3), ADR-0005
+
+**Problem:** Predmet za koji je aplikacija fakultetski projekat traži backend u
+oblaku po serverless arhitekturi, sa AWS Lambda funkcijama. Aplikacija nije
+imala backend: ~90 metoda u 8 Angular servisa gradilo je upite i zvalo Supabase
+direktno iz browsera, a telefon je za agregacije (rang, kalendar, rekordi)
+povlačio hiljade sirovih redova.
+
+**Rješenje:** Novi folder `backend/` — 8 Lambda funkcija (jedna po domenu) iza
+API Gateway HTTP API-ja, opisano u `backend/template.yaml` (AWS SAM). Svaka
+funkcija provjerava Supabase JWT i upite izvršava sa korisnikovim tokenom, pa
+RLS važi kao i ranije. Upiti i logika iz servisa preneseni su u Lambda rute
+gotovo doslovno (komentari sa objašnjenjima putovali su sa kodom). Angular
+servisi zadržali su iste potpise metoda i zovu API preko novog `ApiService`;
+nijedna komponenta nije mijenjana.
+
+**Dodirnuti fajlovi:**
+- `backend/template.yaml` — novo: HTTP API (CORS, throttling 25/50), 8 funkcija
+  (Node.js 22, arm64, esbuild), parametri `SupabaseUrl`, `SupabaseAnonKey`,
+  `AllowedOrigins`, izlaz `ApiUrl`
+- `backend/src/shared/http.ts` — novo: router (metoda + šablon putanje),
+  JSON odgovori, mapiranje grešaka baze u HTTP status (PGRST116→404,
+  42501→403, ostale→400), validacija ulaza
+- `backend/src/shared/auth.ts` — novo: provjera JWT-a (`getClaims`, JWKS),
+  Supabase klijent u ime korisnika; neispravan token → 401
+- `backend/src/shared/{dates,plans,storage,errors}.ts` — novo: datumi od
+  klijentovog „danas", zajednički upiti planova, token za otpremanje u Storage
+- `backend/src/functions/*/handler.ts` — novo: training (30 ruta), plans (19),
+  leaderboard (4), profile (9), exercices (5), blog (5), news (2), auth (1, javna)
+- `backend/scripts/dev-server.ts` — novo: pokreće iste handlere lokalno na :3000
+- `backend/README.md` — novo: arhitektura, lokalni rad, koraci za deploy
+- `src/app/services/api.service.ts` — novo: HTTP klijent, JWT u headeru,
+  greške kao `Error` sa `code`/`status`
+- `src/app/services/{training,dashboard,leaderboard,profile,exercice,blog,news,auth}.service.ts`
+  — upiti zamijenjeni pozivima `this.api.*`; keš i offline red ostali
+- `src/app/services/{profile,exercice}.service.ts` — otpremanje slike u tri
+  koraka: token od Lambde → `uploadToSignedUrl` → Lambda upiše putanju
+- `src/environments/env.ts` — `lambdaApiUrl: http://<host>:3000`
+- `src/environments/env.prod.ts` — `lambdaApiUrl` (TODO poslije prvog deploya)
+- `src/app/shared/warmup-grace.ts` — napomena da iste konstante žive u Lambdi
+- `package.json` — skripta `npm run api`
+- `CLAUDE.md`, `docs/00-ARHITEKTURA.md`, `docs/04-ROADMAP.md`,
+  `docs/05-decisions/ADR-0005-…`, `docs/05-decisions/README.md` — ažurirano
+
+**Efekat:** Za korisnika isto ponašanje. Ekran „Ekipa" i kalendar profila sada
+dobijaju gotov rezultat umjesto sirovih redova; izmjena plana, redoslijed
+vježbi i pravljenje sesije su po jedan zahtjev sa telefona. Za programera:
+lokalno se pokreću tri procesa (`supabase start`, `npm run api`, `npm start`).
+
+**Napomene:**
+- Provjereno: `tsc` i esbuild paket za svih 8 funkcija, `ng build`, svih 79
+  poziva iz servisa ima svoju rutu, dev server (javna ruta, 401 bez/sa
+  neispravnim tokenom, 400 na loš JSON/parametar, 404, OPTIONS).
+  **Nije provjereno** uživo sa prijavljenim korisnikom (S.4) niti deploy (S.5).
+- `userId` i slični id-jevi i dalje dolaze od klijenta, kao i ranije — roadmap 5.6.
+- Lambda je u UTC-u: leaderboard prima `today` od klijenta.
+- R2 presign/delete ostaju Supabase Edge Functions; push ostaje Spring Boot.

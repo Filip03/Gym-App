@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { SupabaseService } from './supabase_service';
+import { ApiService } from './api.service';
 import { CacheService, TTL_1H, TTL_6H } from './cache.service';
 import { Profile } from '../models/models';
 
@@ -28,12 +29,23 @@ export interface WeightPoint {
   weight: number;
 }
 
+/**
+ * Profil, napredak, težina, kalendar, profilna slika.
+ *
+ * Upiti su na AWS Lambda (`/profiles/...` — backend/src/functions/profile/
+ * handler.ts). Supabase klijent je ovdje ostao samo za Storage: javni URL
+ * slike (čista računica, bez mreže) i samo otpremanje fajla.
+ */
 @Injectable({
   providedIn: 'root'
 })
 export class ProfileService {
 
-  constructor(private supabase: SupabaseService, private cache: CacheService) {}
+  constructor(
+    private api: ApiService,
+    private supabase: SupabaseService,
+    private cache: CacheService
+  ) {}
 
   // --- Keš za prvi kadar profila ---------------------------------------------
   // Sinhroni peek-ovi; prave metode se svejedno zovu poslije i tiho dopune.
@@ -47,191 +59,67 @@ export class ProfileService {
   }
 
   async getProfile(userId: string): Promise<Profile> {
-    const { data, error } = await this.supabase.client
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .single();
-
-    if (error) throw error;
+    const data = await this.api.get<Profile>(`/profiles/${userId}`);
     this.cache.put(cacheProfile(userId), data);
-    return data as Profile;
+    return data;
   }
 
   async updateProfile(
     userId: string,
     changes: Partial<Pick<Profile, 'username' | 'height' | 'weight'>>
   ): Promise<Profile> {
-    const { data, error } = await this.supabase.client
-      .from('profiles')
-      .update(changes)
-      .eq('id', userId)
-      .select()
-      .single();
-
-    if (error) throw error;
+    const data = await this.api.patch<Profile>(`/profiles/${userId}`, changes);
     this.cache.put(cacheProfile(userId), data);   // svjež snimak umjesto starog
-    return data as Profile;
+    return data;
   }
 
   // Progres kroz vreme za jednu vježbu: svi setovi, sortirano hronološki
-  // (filtriranje po set_number se radi na frontu, da ne bi trebalo ponovo da se gađa baza)
+  // (filtriranje po set_number se radi na frontu, da ne bi trebalo ponovo da se gađa server)
   async getProgress(userId: string, exerciceId: string): Promise<ProgressPoint[]> {
-    const { data, error } = await this.supabase.client
-      .from('exercice_logs')
-      .select('date, weight, reps, set_number')
-      .eq('user_id', userId)
-      .eq('exercice_id', exerciceId)
-      .order('date', { ascending: true });
-
-    if (error) throw error;
-    return (data ?? []) as ProgressPoint[];
+    return this.api.get<ProgressPoint[]>(`/profiles/${userId}/progress`, { exerciceId });
   }
 
   // Istorija tjelesne težine, sortirano hronološki.
   async getWeightHistory(profileId: string): Promise<WeightPoint[]> {
-    const { data, error } = await this.supabase.client
-      .from('weight_logs')
-      .select('date, weight')
-      .eq('profile_id', profileId)
-      .order('date', { ascending: true });
-
-    if (error) throw error;
-    return (data ?? []) as WeightPoint[];
+    return this.api.get<WeightPoint[]>(`/profiles/${profileId}/weight`);
   }
 
-  // Upisuje/ažurira težinu za dati datum (jedan upis po danu), pa profiles.weight
-  // postavlja na vrijednost NAJNOVIJEG upisa — ne nužno onog koji je upravo upisan,
-  // jer korisnik može naknadno upisati stariji datum.
+  // Upisuje/ažurira težinu za dati datum (jedan upis po danu); server postavlja
+  // profiles.weight na NAJNOVIJI upis i vraća osvježen profil.
   async logWeight(profileId: string, date: string, weight: number): Promise<Profile> {
-    const { error: upsertError } = await this.supabase.client
-      .from('weight_logs')
-      .upsert({ profile_id: profileId, date, weight }, { onConflict: 'profile_id,date' });
-
-    if (upsertError) throw upsertError;
-
-    const { data: latest, error: latestError } = await this.supabase.client
-      .from('weight_logs')
-      .select('weight')
-      .eq('profile_id', profileId)
-      .order('date', { ascending: false })
-      .limit(1)
-      .single();
-
-    if (latestError) throw latestError;
-
-    return this.updateProfile(profileId, { weight: latest.weight });
+    const data = await this.api.post<Profile>(`/profiles/${profileId}/weight`, { date, weight });
+    this.cache.put(cacheProfile(profileId), data);
+    return data;
   }
 
   /** Svi članovi — za mapiranje `id → korisničko ime` (blog, poređenja). */
   async getAllProfiles(): Promise<{ id: string; username: string; avatarUrl: string | null }[]> {
-    const { data, error } = await this.supabase.client
-      .from('profiles')
-      .select('id, username, profile_pic_url')
-      .order('username', { ascending: true });
-
-    if (error) throw error;
-
-    return ((data ?? []) as any[]).map(p => ({
-      id: p.id as string,
-      username: (p.username ?? 'Nepoznat') as string,
-      avatarUrl: p.profile_pic_url ? this.getPublicUrl(p.profile_pic_url) : null
+    const rows = await this.api.get<{ id: string; username: string; avatarPath: string | null }[]>('/profiles');
+    return rows.map(p => ({
+      id: p.id,
+      username: p.username,
+      avatarUrl: p.avatarPath ? this.getPublicUrl(p.avatarPath) : null
     }));
   }
 
   async getOtherProfiles(excludeUserId: string): Promise<{ id: string; username: string }[]> {
-    const { data, error } = await this.supabase.client
-      .from('profiles')
-      .select('id, username')
-      .neq('id', excludeUserId)
-      .order('username', { ascending: true });
-
-    if (error) throw error;
-    return (data ?? []) as { id: string; username: string }[];
+    const rows = await this.api.get<{ id: string; username: string }[]>('/profiles', { exclude: excludeUserId });
+    return rows.map(p => ({ id: p.id, username: p.username }));
   }
 
   /**
    * Svi dani u kojima je bilo treninga, za kalendar u profilu.
    *
-   * NIJE POTREBNA NOVA TABELA. `workout_sessions` postoji otkad je dodato dugme
-   * „Trening gotov". Broj serija se dobija iz `exercice_logs`, i služi samo za
-   * jačinu boje.
-   *
-   * ŠTA SE BROJI KAO TRENING
-   *
-   * Red u `workout_sessions` NIJE dovoljan. Sesija se pravi već pri otvaranju
-   * ekrana treninga (`getOrCreateSession`), pa postoji i za dan kad si samo
-   * bacio pogled na aplikaciju. Na rest dayu se to dešava **uvijek** — nema
-   * nijedne vježbe da se upiše, a sesija svejedno nastane. Posljedica je bila
-   * da neko ko trenira šest dana ispada da trenira sedam.
-   *
-   * Zato dan ulazi u kalendar samo ako:
-   *   - ima bar jednu upisanu seriju, ili
-   *   - je sesija izričito završena dugmetom „Trening gotov" (`finished_at`).
-   *
-   * Isto pravilo važi i za sedmicu ekipe — vidi `LeaderboardService.getTeamWeek`.
-   *
-   * Povlači se cijela godina odjednom, ali samo kolona `date` — prelazak na
-   * prethodni mjesec je zato trenutan, bez novog upita. Za četvoro ljudi i
-   * godinu dana to je nekoliko hiljada kratkih redova.
-   *
-   * Završena sesija bez ijedne serije se i dalje broji (`sets: 0`) — pritisnuo si
-   * „Trening gotov", dakle bio si tamo, samo nisi upisivao.
+   * Dan ulazi u kalendar samo ako ima bar jednu upisanu seriju, ili je sesija
+   * izričito završena dugmetom „Trening gotov". Ranije je telefon za ovo
+   * povlačio godinu dana serija; sada Lambda prebroji i vrati samo
+   * `{ date, sets }` po danu.
    */
   async getTrainingCalendar(userId: string, sinceIso: string): Promise<TrainingDay[]> {
-    // Granice su zaštita, ne pravilo: godina ima najviše 366 sesija, a i vrlo
-    // marljiv korisnik za godinu upiše nekoliko hiljada serija. Krov postoji da
-    // upit bez prirodnog kraja ne bi jednog dana povukao neograničeno mnogo
-    // redova na telefon. Ako se ikad dotakne, kalendar treba računati u bazi.
-    const [sessions, logs] = await Promise.all([
-      this.supabase.client
-        .from('workout_sessions')
-        .select('date, finished_at')
-        .eq('user_id', userId)
-        .not('finished_at', 'is', null)
-        .gte('date', sinceIso)
-        .limit(2000),
-      this.supabase.client
-        .from('exercice_logs')
-        .select('date, exercice_id, set_number')
-        .eq('user_id', userId)
-        .gte('date', sinceIso)
-        .limit(20000)
-    ]);
-
-    if (sessions.error) throw sessions.error;
-    if (logs.error) throw logs.error;
-
-    const byDate = new Map<string, number>();
-
-    // Samo završene sesije — nezavršena bez ijedne serije znači „otvoren ekran".
-    for (const row of (sessions.data ?? []) as any[]) {
-      byDate.set(row.date, byDate.get(row.date) ?? 0);
-    }
-
-    // Broje se PAROVI (vježba, redni broj), ne redovi: kod jednoručne vježbe su
-    // lijeva i desna ruka dva reda a JEDNA odrađena serija, pa je takav dan
-    // ranije ispadao dvostruko jači u kalendaru. Isti ključ koristi i ekran
-    // treninga (`doneCount`) i rang lista (`LeaderboardService.getLiveSessions`)
-    // — jedno pravilo brojanja svuda.
-    const pairsByDate = new Map<string, Set<string>>();
-    for (const row of (logs.data ?? []) as any[]) {
-      const seen = pairsByDate.get(row.date) ?? new Set<string>();
-      seen.add(`${row.exercice_id}#${row.set_number}`);
-      pairsByDate.set(row.date, seen);
-    }
-
-    for (const [date, seen] of pairsByDate) {
-      byDate.set(date, seen.size);
-    }
-
-    const days = [...byDate.entries()]
-      .map(([date, sets]) => ({ date, sets }))
-      .sort((a, b) => a.date.localeCompare(b.date));
+    const days = await this.api.get<TrainingDay[]>(`/profiles/${userId}/calendar`, { since: sinceIso });
 
     // `sinceIso` se ne pamti: uvijek je „godina unazad", pa se između dva
-    // ulaska razlikuje za dan-dva — na kalendaru nevidljivo, a osvježenje
-    // ionako odmah slijedi.
+    // ulaska razlikuje za dan-dva — na kalendaru nevidljivo.
     this.cache.put(cacheCalendar(userId), days);
 
     return days;
@@ -242,9 +130,17 @@ export class ProfileService {
     return data.publicUrl;
   }
 
+  /**
+   * Otpremanje profilne slike u tri koraka:
+   *   1. Lambda odredi putanju i izda token za otpremanje,
+   *   2. browser otpremi fajl direktno u Storage (fajl ne ide kroz Lambdu —
+   *      API Gateway ima krov od 10 MB),
+   *   3. Lambda upiše putanju u profil.
+   */
   async uploadProfilePicture(userId: string, file: File): Promise<string> {
     const fileExt = file.name.split('.').pop();
-    const path = `${userId}/avatar.${fileExt}`;
+    const { path, token } = await this.api.post<{ path: string; token: string }>(
+      `/profiles/${userId}/picture/upload-url`, { ext: fileExt });
 
     // Na iOS Safari-ju upload sa "sirovim" File objektom ume da pošalje prazno telo zahteva
     // ("No content provided") - čitanje u ArrayBuffer pre upload-a to zaobilazi.
@@ -252,16 +148,11 @@ export class ProfileService {
 
     const { error: uploadError } = await this.supabase.client.storage
       .from(BUCKET_NAME)
-      .upload(path, fileBuffer, { upsert: true, contentType: file.type || 'image/jpeg' });
+      .uploadToSignedUrl(path, token, fileBuffer, { contentType: file.type || 'image/jpeg' });
 
     if (uploadError) throw uploadError;
 
-    const { error: updateError } = await this.supabase.client
-      .from('profiles')
-      .update({ profile_pic_url: path })
-      .eq('id', userId);
-
-    if (updateError) throw updateError;
+    await this.api.put(`/profiles/${userId}/picture`, { path });
 
     // Keširani profil nosi staru sliku — neka sljedeće dovlačenje upiše svjež.
     this.cache.clear(cacheProfile(userId));
