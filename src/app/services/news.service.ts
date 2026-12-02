@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { SupabaseService } from './supabase_service';
+import { ApiService } from './api.service';
 
 export interface NewsItem {
   id: string;
@@ -16,28 +16,15 @@ const LAST_SEEN_KEY = 'gymapp.news.lastSeenId';
 })
 export class NewsService {
 
-  constructor(private supabase: SupabaseService) {}
+  constructor(private api: ApiService) {}
 
   async getAllNews(): Promise<NewsItem[]> {
-    const { data, error } = await this.supabase.client
-      .from('news')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    return (data ?? []) as NewsItem[];
+    return this.api.get<NewsItem[]>('/news');
   }
 
   async getLatestNews(): Promise<NewsItem | null> {
-    const { data, error } = await this.supabase.client
-      .from('news')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (error) throw error;
-    return (data as NewsItem) ?? null;
+    const { news } = await this.api.get<{ news: NewsItem | null }>('/news/latest');
+    return news;
   }
 
   getLastSeenId(): string | null {

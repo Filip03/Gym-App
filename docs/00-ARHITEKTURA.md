@@ -2,36 +2,42 @@
 
 ## Granice sistema
 
+> **Od 2026-12-02 (ADR-0005):** backend logika je na **AWS Lambda**. Opis
+> ispod je ažuriran; detalji backenda su u `backend/README.md`.
+
 ```
-┌─────────────────────────────────────────┐
-│  Browser (jedini izvršni kontekst)      │
-│                                         │
-│  Angular 16 SPA                         │
-│    komponente  →  servisi  →  Supabase  │
-│                     klijent             │
-│  Service Worker (ngsw) — keš statike    │
-└──────────────────┬──────────────────────┘
-                   │ HTTPS
-                   ▼
-┌─────────────────────────────────────────┐
-│  Supabase                               │
-│    Auth        (auth.users)             │
-│    PostgREST   (public.* tabele)        │
-│    Storage     (3 bucketa)              │
-│    RPC         (get_email_by_username)  │
-└─────────────────────────────────────────┘
+┌──────────────────────────────┐        ┌─────────────────────────────────┐
+│  Browser                     │        │  AWS                            │
+│                              │ HTTPS  │                                 │
+│  Angular 16 SPA              │ + JWT  │  API Gateway (HTTP API)         │
+│    komponente → servisi      │───────▶│    └→ Lambda (8, po domenu)     │
+│      → ApiService            │        │        training, plans,         │
+│                              │        │        leaderboard, profile,    │
+│  supabase-js: SAMO           │        │        exercices, blog, news,   │
+│    Auth (prijava, sesija)    │        │        auth (javna)             │
+│    Storage (otpremanje fajla)│        └───────────────┬─────────────────┘
+│  Service Worker (ngsw)       │                        │ korisnikov JWT
+└──────────────┬───────────────┘                        ▼
+               │ prijava / fajl         ┌─────────────────────────────────┐
+               └───────────────────────▶│  Supabase                       │
+                                        │    Auth (JWKS za provjeru JWT)  │
+                                        │    PostgREST + Postgres (RLS)   │
+                                        │    Storage (3 bucketa)          │
+                                        └─────────────────────────────────┘
 ```
 
-**Nema backend sloja.** Nema Express/Nest/serverless funkcija. Ne postoji mjesto
-gdje se izvršava kod koji nije u browseru — osim SQL funkcija u Postgresu.
+Lambda radi **u ime korisnika**: provjeri njegov JWT i isti token proslijedi
+bazi, pa je RLS u Postgresu i dalje jedina prava granica povjerenja (vidi
+`03-SIGURNOST.md`). Lambda nema `service_role` ključ.
 
 Posljedice koje treba imati na umu:
 
-- Sva logika je vidljiva i izmjenjiva iz browsera. Jedina prava granica povjerenja
-  je **RLS u Postgresu**. (Vidi `03-SIGURNOST.md`.)
-- Nema mjesta za tajne. Sve u `src/environments/` je javno.
-- Nema transakcija preko više upisa osim kroz Postgres RPC funkcije. Trenutno se
-  višestruki upisi rade sekvencijalno iz browsera i mogu ostati polovični.
+- Tajne koje ne smiju u browser sada imaju mjesto (parametri Lambde) — za sad
+  tamo stoje samo Supabase adresa i javni ključ.
+- Višekoračni upisi (izmjena plana, redoslijed vježbi, pravljenje sesije) su
+  jedan HTTP zahtjev; niz upisa izvršava Lambda. To još nije transakcija u
+  bazi, ali prekid mobilne veze više ne može prekinuti niz na pola.
+- „Danas" šalje klijent (Lambda je u UTC-u, dan treninga je lokalni).
 
 ## Slojevi u kodu
 
@@ -55,30 +61,42 @@ async ngOnInit() {
 ### 2. Servisi (`src/app/services/`)
 
 Jedan servis po domenu. Svi su `providedIn: 'root'` (singletoni). Svaki prima
-`SupabaseService` kroz DI i gradi upite.
+`ApiService` kroz DI i zove odgovarajuću Lambda rutu; keš za prvi kadar
+(ADR-0003) i offline red serija ostaju u servisima.
 
 Ustaljeni obrazac:
 
 ```ts
-const { data, error } = await this.supabase.client.from('tabela').select('*');
-if (error) throw error;
-return data as Tip[];
+const data = await this.api.get<Tip[]>('/domen/resurs', { userId });
+this.cache.put(kljuc, data);   // gdje postoji keš
+return data;
+```
+
+Upiti nad bazom su u `backend/src/functions/<domen>/handler.ts`:
+
+```ts
+.get('/domen/resurs', async ({ db, query }) =>
+  check(await db.from('tabela').select('*').eq('user_id', query.userId)))
 ```
 
 Servisi **bacaju** greške; komponente ih hvataju i prikazuju. Nema interceptora,
 nema globalnog error handlera, nema retry logike.
 
-### 3. `SupabaseService`
+### 3. `ApiService` i `SupabaseService`
 
-Jedino mjesto gdje se kreira `SupabaseClient`. Sve ostalo ga dobija kroz DI.
-Ovo je dobra tačka za buduće presretanje (logovanje, retry, offline queue).
+`ApiService` je jedina tačka prema backendu: doda `Authorization: Bearer
+<access token>`, pošalje JSON, a odgovor `{ error: { message, code } }`
+pretvori u `Error` (sa `code`), da komponente i `humanError()` rade kao prije.
+
+`SupabaseService` je jedino mjesto gdje se kreira `SupabaseClient` — sada samo
+za Auth (sesija, obnavljanje tokena) i Storage (javni URL, otpremanje).
 
 ## Tok autentikacije
 
 ```
 Login forma (username, password)
    └→ AuthService.signInWithUsername()
-        └→ RPC get_email_by_username(username) → email
+        └→ POST /auth/username-lookup (javna Lambda) → RPC get_email_by_username → email
              └→ supabase.auth.signInWithPassword(email, password)
                   └→ onAuthStateChange → currentUserSubject.next(user)
 ```
@@ -95,7 +113,9 @@ učitavanju stranice preko `getSession()`.
 ```
 TrainingComponent.saveLog()
   └→ TrainingService.logSet({ userId, exerciceId, planId, date, setNumber, reps, weight })
-       └→ INSERT INTO exercice_logs
+       └→ ApiService.post('/training/logs')        (offline → OfflineQueueService)
+            └→ API Gateway → TrainingFunction (provjera JWT-a)
+                 └→ INSERT INTO exercice_logs        (RLS sa korisnikovim tokenom)
             └→ vraćeni red se gura u ex.loggedSets (lokalno stanje)
 ```
 
@@ -112,7 +132,7 @@ loadinga, bez wildcard rute. `AppComponent` skriva logo i footer na osnovu
 
 `@angular/service-worker` je uključen samo u produkcijskom buildu
 (`enabled: !isDevMode()`). `ngsw-config.json` keširа `index.html`, JS/CSS i
-`/assets/**`. **Supabase API pozivi se ne keširaju** — aplikacija offline može
+`/assets/**`. **API pozivi (Lambda) se ne keširaju u service workeru** — aplikacija offline može
 da se otvori, ali ne može da učita ni upiše podatke.
 
 Material Icons se učitavaju sa Google CDN-a (`index.html`), što znači da ikone

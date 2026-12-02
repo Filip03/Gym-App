@@ -11,6 +11,10 @@ export const environment = {
   production: true,
   supabaseUrl: 'https://nsiwfwjpzyzfzxejewar.supabase.co',
   supabaseKey: 'sb_publishable_CbJq3HcEN3pE7Gr_hWSkCw_jeooBZ0m',
+  // Backend na AWS Lambda — adresa API Gateway-a iz izlaza `sam deploy`
+  // (Outputs → ApiUrl). Stack: gym-app-backend, region eu-central-1.
+  lambdaApiUrl: 'https://uzhpk9jeof.execute-api.eu-central-1.amazonaws.com',
+
   r2PublicUrl: 'https://pub-57773944709f45ac8032f82aa78d6a4c.r2.dev',
 
   // Spring Boot FCM servis, deployovan na Render (vidi ADR-0002).

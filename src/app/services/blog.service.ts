@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { SupabaseService } from './supabase_service';
+import { ApiService } from './api.service';
 import { environment } from '../../environments/env';
 
 // Fajlovi žive na Cloudflare R2 (bucket gymapp-blog), ne u Supabase Storage-u —
@@ -8,14 +9,19 @@ import { environment } from '../../environments/env';
 // Angular nikad ne vidi R2 API ključeve. Baza (tabela blog_media) samo prati
 // šta je otpremljeno, jer R2 (za razliku od Supabase Storage-a) nema list().
 // Vidi supabase/functions/r2-presign i supabase/migrations/20260726020000_blog_media.sql.
+//
+// Evidencija objava i reakcije (baza) idu preko AWS Lambda (`/blog/...` —
+// backend/src/functions/blog/handler.ts). R2 presign/delete su i dalje
+// Supabase Edge Functions — tamo su R2 ključevi.
 
+/** Objava kakvu vraća Lambda — URL fajla slaže klijent. */
 interface BlogMediaRow {
   id: string;
   key: string;
   type: 'image' | 'video';
-  created_at: string;
-  uploaded_by: string | null;
-  size: number | null;
+  createdAt: string;
+  ownerId: string | null;
+  size: number;
   caption: string | null;
 }
 
@@ -52,24 +58,19 @@ export interface BlogMediaItem {
 })
 export class BlogService {
 
-  constructor(private supabase: SupabaseService) {}
+  constructor(private api: ApiService, private supabase: SupabaseService) {}
 
   async listMedia(): Promise<BlogMediaItem[]> {
-    const { data, error } = await this.supabase.client
-      .from('blog_media')
-      .select('id, key, type, created_at, uploaded_by, size, caption')
-      .order('created_at', { ascending: false });
+    const rows = await this.api.get<BlogMediaRow[]>('/blog/media');
 
-    if (error) throw error;
-
-    return ((data ?? []) as BlogMediaRow[]).map(row => ({
+    return rows.map(row => ({
       id: row.id,
       name: row.key,
       caption: row.caption ?? null,
       url: this.getPublicUrl(row.key),
       type: row.type,
-      createdAt: row.created_at,
-      ownerId: row.uploaded_by,
+      createdAt: row.createdAt,
+      ownerId: row.ownerId,
       size: row.size ?? 0
     }));
   }
@@ -84,18 +85,7 @@ export class BlogService {
 
   /** Sve reakcije odjednom — grupa je mala, jedan upit umjesto upita po objavi. */
   async listReactions(): Promise<BlogReaction[]> {
-    const { data, error } = await this.supabase.client
-      .from('blog_reactions')
-      .select('media_id, profile_id, kind')
-      .order('created_at', { ascending: true });
-
-    if (error) throw error;
-
-    return ((data ?? []) as any[]).map(r => ({
-      mediaId: r.media_id,
-      profileId: r.profile_id,
-      kind: r.kind
-    }));
+    return this.api.get<BlogReaction[]>('/blog/reactions');
   }
 
   /**
@@ -103,38 +93,9 @@ export class BlogService {
    * ista vrsta = skidanje, druga vrsta = zamjena, ničega = dodavanje.
    */
   async setReaction(mediaId: string, profileId: string, kind: string): Promise<'added' | 'removed' | 'replaced'> {
-    const { data: existing, error } = await this.supabase.client
-      .from('blog_reactions')
-      .select('id, kind')
-      .eq('media_id', mediaId)
-      .eq('profile_id', profileId)
-      .maybeSingle();
-
-    if (error) throw error;
-
-    if (!existing) {
-      const { error: insError } = await this.supabase.client
-        .from('blog_reactions')
-        .insert({ media_id: mediaId, profile_id: profileId, kind });
-      if (insError) throw insError;
-      return 'added';
-    }
-
-    if (existing.kind === kind) {
-      const { error: delError } = await this.supabase.client
-        .from('blog_reactions')
-        .delete()
-        .eq('id', existing.id);
-      if (delError) throw delError;
-      return 'removed';
-    }
-
-    const { error: updError } = await this.supabase.client
-      .from('blog_reactions')
-      .update({ kind })
-      .eq('id', existing.id);
-    if (updError) throw updError;
-    return 'replaced';
+    const { result } = await this.api.post<{ result: 'added' | 'removed' | 'replaced' }>(
+      `/blog/media/${mediaId}/reaction`, { profileId, kind });
+    return result;
   }
 
   async uploadMedia(file: File, userId: string, caption: string | null = null): Promise<void> {
@@ -160,11 +121,9 @@ export class BlogService {
       throw new Error(`Otpremanje na R2 nije uspjelo (${putResponse.status}).`);
     }
 
-    const { error: insertError } = await this.supabase.client
-      .from('blog_media')
-      .insert({ key, type: isVideo ? 'video' : 'image', uploaded_by: userId, size: file.size, caption });
-
-    if (insertError) throw insertError;
+    await this.api.post('/blog/media', {
+      key, type: isVideo ? 'video' : 'image', userId, size: file.size, caption
+    });
   }
 
   /**
@@ -185,11 +144,6 @@ export class BlogService {
       console.error('r2-delete nije uspio — fajl ostaje na R2 kao siroče', r2Error);
     }
 
-    const { error } = await this.supabase.client
-      .from('blog_media')
-      .delete()
-      .eq('id', id);
-
-    if (error) throw error;
+    await this.api.delete(`/blog/media/${id}`);
   }
 }

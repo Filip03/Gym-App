@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { SupabaseService } from './supabase_service';
+import { ApiService } from './api.service';
 import { Session, User } from '@supabase/supabase-js';
 import { BehaviorSubject } from 'rxjs';
 import { Profile } from "../models/models"
@@ -16,7 +17,7 @@ export class AuthService {
   // u komponentama od tog trenutka pouzdan.
   private readonly sessionReady: Promise<void>;
 
-  constructor(private supabase: SupabaseService) {
+  constructor(private supabase: SupabaseService, private api: ApiService) {
     this.supabase.client.auth.onAuthStateChange((_event, session) => {
       this.currentUserSubject.next(session?.user ?? null);
     });
@@ -75,11 +76,9 @@ export class AuthService {
   }
 
   async getEmailByUsername(username: string): Promise<string | null> {
-    const { data, error } = await this.supabase.client
-      .rpc('get_email_by_username', { p_username: username });
-
-    if (error) throw error;
-    return data ?? null;
+    // Javna ruta na Lambdi (radi bez prijave) — vidi backend/src/functions/auth.
+    const { email } = await this.api.post<{ email: string | null }>('/auth/username-lookup', { username });
+    return email;
   }
 
   async signInWithUsername(username: string, password: string) {
@@ -99,17 +98,11 @@ export class AuthService {
     const user = this.getCurrentUser();
     if (!user) return null;
 
-    const { data, error } = await this.supabase.client
-      .from('profiles')
-      .select('*')
-      .eq('id', user.id)
-      .single();
-
-    if (error) {
+    try {
+      return await this.api.get<Profile>(`/profiles/${user.id}`);
+    } catch (error: any) {
       console.error('Greška pri dobavljanju profila:', error.message);
       return null;
     }
-
-    return data as Profile;
   }
 }

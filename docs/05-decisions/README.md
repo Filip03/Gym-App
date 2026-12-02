@@ -39,3 +39,5 @@ Za svaku: kako bi radila, šta dobijamo, šta gubimo.
 | [0001](ADR-0001-lokalni-supabase.md) | Lokalni Supabase u Dockeru sa šemom u gitu | prihvaćeno | 2026-07-25 |
 | [0002](ADR-0002-fcm-push-preko-spring-boot.md) | Push notifikacije preko zasebnog Spring Boot servisa | prihvaćeno | 2026-07-30 |
 | [0003](ADR-0003-kes-sloj-localstorage.md) | Stale-while-revalidate keš sloj u localStorage | prihvaćeno | 2026-08-10 |
+| [0004](ADR-0004-plan-po-mjeri-pojedinca.md) | Plan po mjeri pojedinca: biranje dana, kopija do kraja, privatnost | prihvaćeno | 2026-08-10 |
+| [0005](ADR-0005-serverless-backend-aws-lambda.md) | Serverless backend na AWS Lambda | prihvaćeno | 2026-12-02 |

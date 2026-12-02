@@ -1,0 +1,187 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  GymApp — serverless backend. Osam Lambda funkcija (jedna po domenu) iza
+  jednog API Gateway HTTP API-ja. Baza, prijava i storage ostaju na Supabase-u;
+  Lambda radi u ime prijavljenog korisnika (prosljeđuje njegov JWT), pa RLS
+  pravila u Postgresu važe kao i prije.
+
+Parameters:
+  SupabaseUrl:
+    Type: String
+    Description: Adresa Supabase projekta, npr. https://<ref>.supabase.co
+  SupabaseAnonKey:
+    Type: String
+    NoEcho: true
+    Description: Javni (anon / publishable) ključ Supabase projekta — NE service_role.
+  AllowedOrigins:
+    Type: CommaDelimitedList
+    Default: '*'
+    Description: Domeni frontenda kojima je dozvoljen pristup (CORS), odvojeni zarezom.
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures: [arm64]      # Graviton — jeftiniji po ms od x86
+    MemorySize: 512             # više memorije = više CPU-a = kraći hladni start
+    Timeout: 15
+    Environment:
+      Variables:
+        SUPABASE_URL: !Ref SupabaseUrl
+        SUPABASE_ANON_KEY: !Ref SupabaseAnonKey
+        NODE_OPTIONS: --enable-source-maps
+
+Resources:
+
+  # --- API Gateway ------------------------------------------------------------
+
+  GymApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      CorsConfiguration:
+        AllowOrigins: !Ref AllowedOrigins
+        AllowHeaders: [authorization, content-type]
+        AllowMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+        MaxAge: 600
+      # Kočnica troškova i zloupotrebe: ekipa od par ljudi nikad ne prelazi
+      # ovo, a zaglavljena petlja u klijentu ne može da napravi račun.
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
+
+  # --- Funkcije — jedna po domenu ---------------------------------------------
+  # Svaka se pakuje zasebno (esbuild, minifikovano, samo ono što importuje),
+  # pa hladni start jedne ne plaća kod ostalih.
+
+  TrainingFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Trening — sesije, serije, dropsetovi, echo, rekordi
+      CodeUri: ./
+      Handler: handler.handler
+      Events:
+        Api:
+          Type: HttpApi
+          Properties: { ApiId: !Ref GymApi, Path: '/training/{proxy+}', Method: ANY }
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties: { Minify: true, Target: es2022, Sourcemap: true, EntryPoints: [src/functions/training/handler.ts] }
+
+  PlansFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Planovi — CRUD, follow/activate, šifarnici
+      CodeUri: ./
+      Handler: handler.handler
+      Events:
+        Root:
+          Type: HttpApi
+          Properties: { ApiId: !Ref GymApi, Path: /plans, Method: ANY }
+        Api:
+          Type: HttpApi
+          Properties: { ApiId: !Ref GymApi, Path: '/plans/{proxy+}', Method: ANY }
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties: { Minify: true, Target: es2022, Sourcemap: true, EntryPoints: [src/functions/plans/handler.ts] }
+
+  LeaderboardFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Ekipa — rang, sedmica, ko trenira sada, rekordi
+      CodeUri: ./
+      Handler: handler.handler
+      MemorySize: 1024        # agregira hiljade redova — više CPU-a se isplati
+      Events:
+        Api:
+          Type: HttpApi
+          Properties: { ApiId: !Ref GymApi, Path: '/leaderboard/{proxy+}', Method: ANY }
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties: { Minify: true, Target: es2022, Sourcemap: true, EntryPoints: [src/functions/leaderboard/handler.ts] }
+
+  ProfileFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Profil — podaci, napredak, težina, kalendar, slika
+      CodeUri: ./
+      Handler: handler.handler
+      Events:
+        Root:
+          Type: HttpApi
+          Properties: { ApiId: !Ref GymApi, Path: /profiles, Method: ANY }
+        Api:
+          Type: HttpApi
+          Properties: { ApiId: !Ref GymApi, Path: '/profiles/{proxy+}', Method: ANY }
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties: { Minify: true, Target: es2022, Sourcemap: true, EntryPoints: [src/functions/profile/handler.ts] }
+
+  ExercicesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Katalog vježbi i mišićnih grupa
+      CodeUri: ./
+      Handler: handler.handler
+      Events:
+        Root:
+          Type: HttpApi
+          Properties: { ApiId: !Ref GymApi, Path: /exercices, Method: ANY }
+        Api:
+          Type: HttpApi
+          Properties: { ApiId: !Ref GymApi, Path: '/exercices/{proxy+}', Method: ANY }
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties: { Minify: true, Target: es2022, Sourcemap: true, EntryPoints: [src/functions/exercices/handler.ts] }
+
+  BlogFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Blog — objave i reakcije
+      CodeUri: ./
+      Handler: handler.handler
+      Events:
+        Api:
+          Type: HttpApi
+          Properties: { ApiId: !Ref GymApi, Path: '/blog/{proxy+}', Method: ANY }
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties: { Minify: true, Target: es2022, Sourcemap: true, EntryPoints: [src/functions/blog/handler.ts] }
+
+  NewsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Vijesti o aplikaciji
+      CodeUri: ./
+      Handler: handler.handler
+      MemorySize: 256
+      Events:
+        Root:
+          Type: HttpApi
+          Properties: { ApiId: !Ref GymApi, Path: /news, Method: ANY }
+        Api:
+          Type: HttpApi
+          Properties: { ApiId: !Ref GymApi, Path: '/news/{proxy+}', Method: ANY }
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties: { Minify: true, Target: es2022, Sourcemap: true, EntryPoints: [src/functions/news/handler.ts] }
+
+  AuthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Javna — korisničko ime u email prije prijave
+      CodeUri: ./
+      Handler: handler.handler
+      MemorySize: 256
+      Events:
+        Api:
+          Type: HttpApi
+          Properties: { ApiId: !Ref GymApi, Path: '/auth/{proxy+}', Method: ANY }
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties: { Minify: true, Target: es2022, Sourcemap: true, EntryPoints: [src/functions/auth/handler.ts] }
+
+Outputs:
+  ApiUrl:
+    Description: Osnovna adresa API-ja — ide u src/environments/env.prod.ts (lambdaApiUrl)
+    Value: !Sub 'https://${GymApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
