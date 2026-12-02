@@ -4670,3 +4670,31 @@ lokalno se pokreću tri procesa (`supabase start`, `npm run api`, `npm start`).
 - `userId` i slični id-jevi i dalje dolaze od klijenta, kao i ranije — roadmap 5.6.
 - Lambda je u UTC-u: leaderboard prima `today` od klijenta.
 - R2 presign/delete ostaju Supabase Edge Functions; push ostaje Spring Boot.
+
+---
+
+## [2026-12-02] Prvi deploy backenda na AWS
+**Tip:** infrastruktura
+**Ref:** Roadmap S.4, S.5, ADR-0005
+
+**Problem:** Backend iz prethodnog unosa postojao je samo kao kod; `env.prod.ts`
+je imao `lambdaApiUrl: TODO`, pa produkcijski build nije imao koga da zove.
+
+**Rješenje:** `sam deploy` u `eu-central-1`, stack `gym-app-backend`
+(8 funkcija + HTTP API). Dobijena adresa upisana u produkcijski env.
+
+**Dodirnuti fajlovi:**
+- `src/environments/env.prod.ts:16` — `lambdaApiUrl` = adresa API Gateway-a
+
+**Efekat:** Produkcijski build (i `npm run start:cloud`) ide preko AWS Lambde.
+Provjereno uživo sa prijavljenim korisnikom: trening, planovi, Ekipa, profil,
+blog — svih 8 funkcija pozvano, nijedna greška u CloudWatch logovima.
+
+**Napomene:**
+- Prvi deploy je imao pogrešno zalijepljen `SupabaseAnonKey` (Lambda je
+  vraćala „Invalid API key”). Parametar je `NoEcho`, pa ga `samconfig.toml`
+  ne pamti — pri `sam deploy` sa novim parametrima mora se proslijediti
+  ponovo (`--parameter-overrides`, vidi `backend/README.md`).
+- CORS je `*` — svaki Vercel/Cloudflare preview ima svoj URL, a prijava ide
+  kroz `Authorization` header, ne kolačiće.
+

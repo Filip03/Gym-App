@@ -121,8 +121,8 @@ Cilj: backend logika na AWS Lambda, po serverless arhitekturi (ADR-0005).
 | S.1 | `backend/` — SAM template, 8 Lambda funkcija, router, JWT provjera | ☑ GOTOVO |
 | S.2 | Angular servisi preko `ApiService` umjesto direktnih Supabase upita | ☑ GOTOVO |
 | S.3 | Lokalni dev server za Lambda handlere (`npm run api`) | ☑ GOTOVO |
-| S.4 | Provjera uživo sa prijavljenim korisnikom (lokalno: trening, planovi, ekipa, profil, blog) | ☐ ČEKA |
-| S.5 | Prvi `sam deploy` + `lambdaApiUrl` u `env.prod.ts` + CORS na Vercel domen | ☐ ČEKA |
+| S.4 | Provjera uživo sa prijavljenim korisnikom (trening, planovi, ekipa, profil, blog) | ☑ GOTOVO — protiv deployovanog API-ja, bez grešaka u CloudWatch-u |
+| S.5 | Prvi `sam deploy` + `lambdaApiUrl` u `env.prod.ts` | ☑ GOTOVO — stack `gym-app-backend`, eu-central-1, CORS `*` |
 
 ---
 

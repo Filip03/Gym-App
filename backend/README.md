@@ -114,6 +114,14 @@ frontenda na Vercel.
 
 Svaki sljedeći deploy: `npm run deploy`.
 
+> `SupabaseAnonKey` je `NoEcho` parametar i **ne čuva se** u `samconfig.toml`.
+> Običan `npm run deploy` zadrži postojeću vrijednost, ali ako se mijenja bilo
+> koji parametar, svi se šalju ponovo (u zsh-u `*` mora pod navodnike):
+>
+> ```bash
+> npm run deploy -- --parameter-overrides SupabaseUrl=https://<ref>.supabase.co SupabaseAnonKey=sb_publishable_... 'AllowedOrigins=*'
+> ```
+
 ## Šta se vidi u AWS konzoli (za odbranu)
 
 - **Lambda** → 8 funkcija `gym-app-backend-*Function-*`, svaka sa svojim
