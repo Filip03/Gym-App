@@ -870,8 +870,8 @@ export class TrainingComponent implements OnInit, OnDestroy, DoCheck {
     ex.prShown = best;
     ex.celebrateKey = Date.now();
     ex.celebrating = true;
-    this.audio.play('record');
-    void this.audio.playOver('pr');   // kratki sloj PREKO dugog klipa — uz glitch
+    // [projekat] zvuk isključen za fakultetsku verziju: this.audio.play('record');
+    // [projekat] zvuk isključen za fakultetsku verziju: void this.audio.playOver('pr');   // kratki sloj PREKO dugog klipa — uz glitch
     progressHaptics('record');   // najjača vibracija — uz plamen (gdje uređaj umije)
     // Zlatni glitch preko cijelog ekrana, sa porukom u MJERI rekorda (kilaža,
     // a kod čistog bodyweighta ponavljanja) — udara u istom taktu sa plamenom.
@@ -1333,7 +1333,7 @@ export class TrainingComponent implements OnInit, OnDestroy, DoCheck {
         const diff = Math.round((weight - (prevSet?.weight ?? 0)) * 2) / 2;
         progressHaptics('weight');
         this.glitch.trigger('volt', `+${String(diff).replace('.', ',')} kg`);
-        void this.audio.play('glitch');
+        // [projekat] zvuk isključen za fakultetsku verziju: void this.audio.play('glitch');
       } else if (cmp.repsDelta === 'up') progressHaptics('reps');
     };
 
@@ -1865,7 +1865,7 @@ export class TrainingComponent implements OnInit, OnDestroy, DoCheck {
       // Rezime je plutajuća kartica — futer izranja iznad njene zavjese.
       this.floatLayer.open();
       this.exercices.forEach(e => { e.showLogForm = false; e.menuOpen = false; });
-      if (this.summary?.tone === 'record') this.audio.play('record');
+      // [projekat] zvuk isključen za fakultetsku verziju: if (this.summary?.tone === 'record') this.audio.play('record');
     } catch (err: any) {
       this.errorMessage = humanError(err, 'Greška prilikom završetka treninga.');
     } finally {

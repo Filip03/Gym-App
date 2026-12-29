@@ -43,7 +43,7 @@ export class LoginComponent implements OnInit, OnDestroy {
     // Klip je poruka "moraš se predstaviti" — pripada dolasku na ovaj ekran.
     // Pri prvom otvaranju stranice pregledač zabranjuje zvuk dok korisnik ništa
     // nije dodirnuo, pa playOrArm čeka prvi dodir (u praksi: klik na polje).
-    this.cancelSound = this.audio.playOrArm('login');
+    // [projekat] zvuk isključen za fakultetsku verziju: this.cancelSound = this.audio.playOrArm('login');
   }
 
   ngOnDestroy() {

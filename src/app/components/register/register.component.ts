@@ -45,7 +45,7 @@ export class RegisterComponent{
       // značio da se obećanje nikad ne ispuni i da korisnik nakon uspješne
       // registracije zauvijek ostane na ovom ekranu. A i kad je prolazilo,
       // čekalo se punih 13 sekundi.
-      this.audio.play('register');
+      // [projekat] zvuk isključen za fakultetsku verziju: this.audio.play('register');
       this.router.navigate(['/login']);
     } catch (err: any) {
       this.errorMessage = humanError(err, 'Greška prilikom registracije.');
