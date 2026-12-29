@@ -4698,3 +4698,38 @@ blog — svih 8 funkcija pozvano, nijedna greška u CloudWatch logovima.
 - CORS je `*` — svaki Vercel/Cloudflare preview ima svoj URL, a prijava ide
   kroz `Authorization` header, ne kolačiće.
 
+
+---
+
+## [2026-12-29] Verzija za fakultetski projekat — novi logo, bez zvukova
+**Tip:** funkcionalnost
+**Ref:** Roadmap Faza S
+
+**Problem:** Za odbranu projekta aplikacija ne smije prikazivati logo sa
+natpisom „Jeba” niti puštati audio memove.
+
+**Rješenje:** Logo se na sva četiri mjesta čita iz postojeće slike
+`src/assets/j.jpg` (samo slovo „J”, ista za svijetlu i tamnu temu). Stari
+`logo.png` i `logo_light_mode.png` NISU dirani ni brisani — originalni
+`[src]` izraz stoji u HTML komentaru iznad svake slike. Svi pozivi zvuka su
+zakomentarisani oznakom `// [projekat]`; `AudioService` i snimci su ostali.
+
+**Dodirnuti fajlovi:**
+- `src/app/components/landing/landing.component.html:19` — logo
+- `src/app/components/login/login.component.html:4` — logo, alt „Logo”
+- `src/app/components/register/register.component.html:4` — logo, alt „Logo”
+- `src/app/components/header/header.component.html:13` — logo u zaglavlju
+- `src/app/components/login/login.component.ts:46` — zvuk prijave
+- `src/app/components/register/register.component.ts:48` — zvuk registracije
+- `src/app/components/blog/blog.component.ts:530` — zvuk dodavanja objave
+- `src/app/components/profile/profile.component.ts:1120` — zvuk klika na avatar
+- `src/app/components/training/training.component.ts:873,874,1336,1868` —
+  zvukovi rekorda, PR sloja i glitcha
+
+**Efekat:** Nigdje u aplikaciji se ne pušta zvuk; logo je slovo „J” (`j.jpg`).
+
+**Napomene:**
+- Favicon (`j.png`) i PWA ikone (`assets/icons/`) su samo slovo „J”, bez
+  natpisa — nisu mijenjani.
+- Dugme za utišavanje u zaglavlju je ostalo (bez efekta, jer nema zvukova).
+- Vraćanje: odkomentarisati linije sa `[projekat]` i vratiti `[src]` iz komentara.

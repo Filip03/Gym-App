@@ -1117,7 +1117,7 @@ export class ProfileComponent implements OnInit {
   }
 
   onAvatarClick() {
-    this.audio.play('avatar');
+    // [projekat] zvuk isključen za fakultetsku verziju: this.audio.play('avatar');
     if (this.uploading) return;
     this.fileInputRef.nativeElement.click();
   }

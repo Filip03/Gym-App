@@ -10,8 +10,9 @@
   </button>
 
   <!-- Logo prati temu — svijetla ima svoju varijantu (Marko dodao u assets). -->
+  <!-- Verzija za fakultetski projekat: nova slika umjesto logo.png / logo_light_mode.png (oba fajla ostaju u assets/). Original: [src]="theme.isLight ? 'assets/logo_light_mode.png' : 'assets/logo.png'" -->
   <img class="mark" *ngIf="!backTo || navLock.locked"
-       [src]="theme.isLight ? 'assets/logo_light_mode.png' : 'assets/logo.png'" alt="">
+       src="assets/j.jpg" alt="">
 
   <h1 class="title">{{ title }}</h1>
 

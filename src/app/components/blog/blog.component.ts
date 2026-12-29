@@ -527,7 +527,7 @@ export class BlogComponent implements OnInit, OnDestroy, AfterViewChecked {
   }
 
   triggerUpload() {
-    this.audio.play('blogAdd');
+    // [projekat] zvuk isključen za fakultetsku verziju: this.audio.play('blogAdd');
     if (this.uploading || this.compressing) return;
     this.fileInputRef.nativeElement.click();
   }
